@@ -4,6 +4,7 @@
     python -m trade_assistant.portfolio add 2026-11-02 FR001400U5Q4 433.08
     python -m trade_assistant.portfolio show
     python -m trade_assistant.portfolio plans "FR001400U5Q4:80:monthly,ES0148396007:60:quarterly"
+    python -m trade_assistant.portfolio profile "core_share=0.5,satellites_count=5,horizon_years=10"
 
 The amount is what Trade Republic shows ("You saved 433.08 €"). Without --quantity, the number of
 shares is deduced from the closing price of that day: in a PEA, Trade Republic only buys whole
@@ -17,6 +18,7 @@ from datetime import date, timedelta
 
 from sqlalchemy.orm import Session
 
+from .. import profile as investor
 from ..data import store
 from ..db import get_engine, init_db
 from . import service, tradeplans
@@ -63,6 +65,8 @@ def main(argv: list[str] | None = None) -> int:
     plans = sub.add_parser("plans", help="enregistrer tes plans Trade Republic en cours")
     plans.add_argument("plans", nargs="?", default="",
                        help="ISIN:montant:fréquence (monthly, quarterly...), séparés par des virgules")
+    settings = sub.add_parser("profile", help="modifier le profil (Réglages du site)")
+    settings.add_argument("changes", nargs="?", default="", help="clé=valeur séparées par des virgules")
     args = parser.parse_args(argv)
 
     init_db()
@@ -97,6 +101,24 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Erreur : {e} (format : ISIN:montant:fréquence, séparés par des virgules)",
                       file=sys.stderr)
                 return 1
+        if args.command == "profile":
+            current = investor.as_dict(investor.get_profile(session))
+            try:
+                pairs = (item.split("=", 1) for item in args.changes.split(",") if item.strip())
+                changes = {k.strip(): v.strip() for k, v in pairs}
+                unknown = set(changes) - set(investor.ProfileIn.model_fields)
+                if unknown:
+                    raise ValueError(f"réglage inconnu : {', '.join(sorted(unknown))}")
+                fields = {k: current[k] for k in investor.ProfileIn.model_fields if k in current}
+                data = investor.ProfileIn.model_validate({**fields, **changes})
+                current = investor.as_dict(investor.update_profile(session, data))
+            except ValueError as e:  # pydantic's ValidationError is a ValueError
+                print(f"Erreur : {e}", file=sys.stderr)
+                return 1
+            print("Profil :")
+            for key in investor.ProfileIn.model_fields:
+                print(f"  {key} = {current.get(key)}")
+            print()
         print("Plans Trade Republic en cours :")
         for p in tradeplans.current(session) or [{"name": "aucun", "amount": 0, "frequency_label": ""}]:
             print(f"  {p['name']} : {p['amount']:.0f} € {p['frequency_label']}")

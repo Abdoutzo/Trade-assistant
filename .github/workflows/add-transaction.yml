@@ -2,16 +2,17 @@
 # "Enregistrer un achat" > Run workflow. Le montant est celui affiché par Trade Republic
 # ("You saved 433.08 €"). Sans quantité, le nombre de parts entières est déduit du cours du jour.
 # Relancer le même achat ne crée pas de doublon. "plans" enregistre tes plans d'investissement en
-# cours (ex. FR001400U5Q4:80:monthly,ES0148396007:60:quarterly). "show" affiche le portefeuille.
+# cours (ex. FR001400U5Q4:80:monthly,ES0148396007:60:quarterly). "profile" change tes réglages
+# (ex. core_share=0.5,horizon_years=10). "show" affiche le portefeuille.
 name: Enregistrer un achat
 
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: "add = enregistrer un achat ; plans = enregistrer tes plans en cours ; show = afficher"
+        description: "add = enregistrer un achat ; plans = tes plans en cours ; profile = tes réglages ; show = afficher"
         type: choice
-        options: [add, plans, show]
+        options: [add, plans, profile, show]
         default: add
       day:
         description: "Date d'exécution (AAAA-MM-JJ)"
@@ -36,6 +37,9 @@ on:
       plans:
         description: "Pour plans : ISIN:montant:fréquence, séparés par des virgules (monthly, quarterly...)"
         required: false
+      settings:
+        description: "Pour profile : clé=valeur séparées par des virgules (ex. core_share=0.5,horizon_years=10)"
+        required: false
 
 jobs:
   record:
@@ -50,6 +54,8 @@ jobs:
             uv run python -m trade_assistant.portfolio show
           elif [ "$ACTION" = "plans" ]; then
             uv run python -m trade_assistant.portfolio plans "$PLANS"
+          elif [ "$ACTION" = "profile" ]; then
+            uv run python -m trade_assistant.portfolio profile "$SETTINGS"
           else
             uv run python -m trade_assistant.portfolio add "$DAY" "$ISIN" "$AMOUNT" \
               --side "$SIDE" --fees "$FEES" ${QUANTITY:+--quantity "$QUANTITY"}
@@ -63,4 +69,5 @@ jobs:
           SIDE: ${{ inputs.side }}
           FEES: ${{ inputs.fees }}
           PLANS: ${{ inputs.plans }}
+          SETTINGS: ${{ inputs.settings }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

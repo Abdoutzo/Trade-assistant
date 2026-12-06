@@ -129,3 +129,17 @@ def test_a_share_too_expensive_for_the_budget_is_out_of_reach(session):
     assert service.affordable(session, profile, fake.ISIN)
     profile.monthly_amount_eur, profile.whole_shares = 100, False  # fractions: always possible
     assert service.affordable(session, profile, fake.ISIN)
+
+
+def test_command_line_profile(session, capsys):
+    from trade_assistant.portfolio import __main__ as cli
+    from trade_assistant.profile import get_profile
+
+    changes = "core_share=0.5, satellites_count=5,max_position_share=0.15,horizon_years=10"
+    assert cli.main(["profile", changes]) == 0
+    assert "core_share = 0.5" in capsys.readouterr().out
+    p = get_profile(session)
+    session.refresh(p)
+    assert (p.core_share, p.satellites_count, p.max_position_share, p.horizon_years) == (0.5, 5, 0.15, 10)
+    assert p.monthly_amount_eur == 100  # untouched settings keep their value
+    assert cli.main(["profile", "core_share=2"]) == 1 and cli.main(["profile", "salaire=3000"]) == 1

@@ -11,6 +11,8 @@ each month you only touch what changes.
 """
 from __future__ import annotations
 
+import math
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -24,6 +26,7 @@ FREQUENCIES = {  # executions per month, label
     "quarterly": (1 / 3, "tous les 3 mois"),
 }
 MARGIN = 1.03  # the price moves until the execution day: keep 3 % of room above one share
+STRETCH = 1.25  # a quarterly plan just short of one share is rounded up (by 25 % at most), paid by the ETF
 
 
 def _eur(x: float, digits: int = 0) -> str:
@@ -79,20 +82,35 @@ def _fit(amount: float, price: float | None, whole_shares: bool) -> tuple[str, f
     return None
 
 
-def practical(orders: list[dict], prices: dict[str, float | None], whole_shares: bool) -> tuple[list[dict], list[str]]:
-    """orders: monthly amounts per line, most important first. Returns the plans and the notes."""
+def practical(orders: list[dict], prices: dict[str, float | None], whole_shares: bool,
+              core_floor: float = 0.0) -> tuple[list[dict], list[str]]:
+    """orders: monthly amounts per line, most important first; core_floor: the least the ETF must keep
+    each month. Returns the plans and the notes."""
     plans: dict[str, dict] = {}
     notes: list[str] = []
     pooled, too_expensive = 0.0, []
+    core = next((o for o in orders if o["role"] == "core"), None)
+    spare = (core["amount"] - core_floor) if core else 0.0  # what the ETF can lend to round a stock up
     for o in orders:
         if o["amount"] <= 0:
             continue
-        fit = _fit(o["amount"], prices.get(o["isin"]), whole_shares)
+        price = prices.get(o["isin"])
+        fit = _fit(o["amount"], price, whole_shares)
         if fit:
             plans[o["isin"]] = {**o, "monthly": o["amount"]}
-        else:
-            pooled += o["amount"]
-            too_expensive.append(o)
+            continue
+        # Just short of one share per quarter: round the quarterly plan up, the ETF pays the difference.
+        needed = math.ceil(price * MARGIN / 5) * 5 if price else None
+        extra = needed / 3 - o["amount"] if needed else None
+        if o["role"] == "satellite" and needed and needed <= 3 * o["amount"] * STRETCH and extra <= spare:
+            spare -= extra
+            plans[o["isin"]] = {**o, "monthly": needed / 3}
+            plans.setdefault(core["isin"], {**core, "monthly": core["amount"]})["monthly"] -= extra
+            notes.append(f"{o['name']} : une action coûte {_eur(price, 2)} ; plan arrondi à {_eur(needed)} par "
+                         f"trimestre pour garder une marge si le cours monte ({_eur(extra, 2)} par mois pris sur l'ETF).")
+            continue
+        pooled += o["amount"]
+        too_expensive.append(o)
     if pooled:
         # The money of the stocks out of reach goes to the first stock it makes affordable.
         receiver = None
@@ -113,8 +131,8 @@ def practical(orders: list[dict], prices: dict[str, float | None], whole_shares:
             if o["isin"] in plans:  # the receiver itself: made affordable by the pooled money
                 continue
             price = prices.get(o["isin"])
-            notes.append(f"{o['name']} : une action coûte {_eur(price)}, plus que ton budget actions sur 3 mois ; "
-                         f"ses {_eur(o['amount'])} par mois vont à {target}.")
+            notes.append(f"{o['name']} : une action coûte {_eur(price)}, plus que ce qui lui revient en 3 mois "
+                         f"({_eur(3 * o['amount'])}) ; ses {_eur(o['amount'])} par mois vont à {target}.")
     out = []
     for o in sorted(plans.values(), key=lambda x: (x["role"] != "core", -x["monthly"])):
         frequency, amount = _fit(o["monthly"], prices.get(o["isin"]), whole_shares)
@@ -122,7 +140,7 @@ def practical(orders: list[dict], prices: dict[str, float | None], whole_shares:
         out.append({"isin": o["isin"], "name": o["name"], "role": o["role"], "amount": amount,
                     "frequency": frequency, "frequency_label": label(frequency), "monthly": round(o["monthly"], 2),
                     "share_price": round(price, 2) if price else None})
-        if frequency == "quarterly":
+        if frequency == "quarterly" and not any(n.startswith(f"{o['name']} : une action coûte") for n in notes):
             notes.append(f"{o['name']} : une action coûte {_eur(price, 2)}, plus que {_eur(o['monthly'])} par mois ; "
                          f"plan trimestriel de {_eur(amount)} (les {_eur(o['monthly'])} mis de côté chaque mois "
                          "restent en espèces sur ton compte jusqu'à l'achat).")
@@ -171,8 +189,8 @@ def checklist(todo: list[dict], first_payment: list[dict] | None, running: list[
 
 
 def realize(orders: list[dict], prices: dict[str, float | None], whole_shares: bool, running: list[dict],
-            first_payment: list[dict] | None = None) -> dict:
-    plans, notes = practical(orders, prices, whole_shares)
+            first_payment: list[dict] | None = None, core_floor: float = 0.0) -> dict:
+    plans, notes = practical(orders, prices, whole_shares, core_floor)
     todo = actions(plans, running)
     return {"trade_plans": plans, "plan_notes": notes, "actions": todo,
             "checklist": checklist(todo, first_payment, running)}

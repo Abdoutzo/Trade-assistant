@@ -34,6 +34,21 @@ def test_whole_shares_turn_small_amounts_into_a_quarterly_plan():
     assert sum(p["monthly"] for p in plans) == 100
 
 
+def test_a_share_just_above_a_quarter_rounds_the_plan_up_with_etf_money():
+    # Inditex at 59.66 €: 20 €/month (60 €/quarter) leaves no room if the price moves.
+    prices = {**PRICES, "ITX": 59.66, "CS": 46.39}
+    axa = {"isin": "CS", "name": "AXA", "role": "satellite"}
+    plans, notes = tradeplans.practical([{**ETF, "amount": 60}, {**ITX, "amount": 20}, {**axa, "amount": 20}],
+                                        prices, whole_shares=True, core_floor=50)
+    assert by_isin(plans) == {"ETF": (58, "monthly"), "ITX": (65, "quarterly"), "CS": (60, "quarterly")}
+    assert sum(p["monthly"] for p in plans) == pytest.approx(100)
+    assert any("arrondi à 65 €" in n for n in notes)
+    # Never below the ETF's minimum share: then the stock gives its money away as before.
+    plans, _ = tradeplans.practical([{**ETF, "amount": 50}, {**ITX, "amount": 20}, {**axa, "amount": 30}],
+                                    prices, whole_shares=True, core_floor=50)
+    assert "ITX" not in by_isin(plans)
+
+
 def test_with_fractions_every_line_stays_monthly():
     plans, notes = tradeplans.practical(orders(), PRICES, whole_shares=False)
     assert by_isin(plans) == {"ETF": (80, "monthly"), "ITX": (10, "monthly"), "RMS": (10, "monthly")}

@@ -69,9 +69,11 @@ def share_prices(session: Session, isins: list[str]) -> dict[str, float | None]:
 
 def realize(session: Session, orders: list[dict], first_payment: list[dict] | None = None) -> dict:
     """The monthly amounts turned into plans Trade Republic can run, compared with your current plans."""
-    r = rules(get_profile(session))
+    profile = get_profile(session)
+    r = rules(profile)
     return tradeplans.realize(orders, share_prices(session, [o["isin"] for o in orders]), r["whole_shares"],
-                              tradeplans.current(session), first_payment)
+                              tradeplans.current(session), first_payment,
+                              core_floor=round(profile.monthly_amount_eur * profile.core_share))
 
 
 def portfolio(session: Session) -> dict:

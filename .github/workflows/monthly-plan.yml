@@ -11,9 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "run = préparer le plan et envoyer l'e-mail ; show = afficher le dernier plan ; email = renvoyer l'e-mail"
+        description: "run = plan + e-mail ; show = afficher le dernier plan ; translate = refaire ses plans Trade Republic ; email = renvoyer l'e-mail"
         type: choice
-        options: [run, show, email]
+        options: [run, show, translate, email]
         default: run
 
 jobs:
@@ -34,7 +34,7 @@ jobs:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       - name: E-mail du mois
-        if: inputs.action != 'show'
+        if: inputs.action != 'show' && inputs.action != 'translate'
         run: uv run python -m trade_assistant.report send
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

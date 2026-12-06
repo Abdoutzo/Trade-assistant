@@ -207,6 +207,8 @@ def test_command_line_run_and_show(session, monkeypatch, capsys):
     assert "Plan n°1" in capsys.readouterr().out
     assert cli.main(["show"]) == 0
     assert "Statut : draft" in capsys.readouterr().out
+    assert cli.main(["translate"]) == 0  # same decision, Trade Republic plans redone
+    assert "plans Trade Republic recalculés" in capsys.readouterr().out
 
 
 def test_plan_is_translated_for_trade_republic(session, monkeypatch):
